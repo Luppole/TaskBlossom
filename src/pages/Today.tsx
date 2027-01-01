@@ -1,261 +1,81 @@
+import { Flower } from '../components/Flower';
+import { QuickAdd } from '../components/QuickAdd';
+import { TaskList } from '../components/TaskList';
+import { useText } from '../i18n';
+import { addDays, fromDay, today } from '../lib/dates';
+import { byUrgency } from '../lib/model';
+import { growth, stage, streak } from '../lib/stats';
+import { change, useData } from '../lib/store';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { format } from 'date-fns';
-import { motivationalQuotes } from '@/data/taskData';
-import ProductivityBar from '@/components/common/ProductivityBar';
-import AddTaskButton from '@/components/common/AddTaskButton';
-import TaskModal from '@/components/tasks/TaskModal';
-import FocusMode from '@/components/focus/FocusMode';
-import { Task } from '@/types/task';
-import { toast } from 'sonner';
-import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts';
-import { useSupabase } from '@/contexts/SupabaseContext';
-import { setupTaskNotifications } from '@/lib/notification-service';
-import { calculateStreak } from '@/utils/streak-calculator';
-import TodayHeader from '@/components/today/TodayHeader';
-import TaskSection from '@/components/today/TaskSection';
-
-let notificationsSetupComplete = false;
-
-const Today: React.FC = () => {
-  const { 
-    user,
-    getTasks,
-    createTask,
-    updateTask,
-    deleteTask,
-    loading: supabaseLoading 
-  } = useSupabase();
-  
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [quote, setQuote] = useState('');
-  const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState(false);
-  const [isFocusModeOpen, setIsFocusModeOpen] = useState(false);
-  const [filter, setFilter] = useState('all');
-  const [isFirstVisit, setIsFirstVisit] = useState(true);
-  const [isLoading, setIsLoading] = useState(true);
-  
-  useKeyboardShortcuts({
-    onNewTask: () => setIsAddTaskModalOpen(true)
-  });
-  
-  const fetchTasks = useCallback(async () => {
-    if (isLoading && !supabaseLoading) {
-      try {
-        if (user) {
-          const fetchedTasks = await getTasks();
-          setTasks(fetchedTasks);
-        } else {
-          setTasks([]);
-        }
-      } catch (error) {
-        console.error('Error fetching tasks:', error);
-        toast.error('Failed to load tasks');
-        setTasks([]);
-      } finally {
-        setIsLoading(false);
-      }
-    }
-  }, [getTasks, user, isLoading, supabaseLoading]);
-  
-  const memoizedQuote = useMemo(() => {
-    const randomIndex = Math.floor(Math.random() * motivationalQuotes.length);
-    return motivationalQuotes[randomIndex];
-  }, []);
-  
-  useEffect(() => {
-    setQuote(memoizedQuote);
-    
-    const hasVisitedBefore = localStorage.getItem('hasVisitedBefore');
-    if (!hasVisitedBefore) {
-      setIsFirstVisit(true);
-      localStorage.setItem('hasVisitedBefore', 'true');
-    } else {
-      setIsFirstVisit(false);
-    }
-  }, [memoizedQuote]);
-  
-  useEffect(() => {
-    if (!supabaseLoading) {
-      console.log("Supabase loading complete, fetching tasks now");
-      fetchTasks();
-    }
-  }, [fetchTasks, supabaseLoading]);
-  
-  useEffect(() => {
-    if (!notificationsSetupComplete && user && tasks.length > 0) {
-      notificationsSetupComplete = true;
-      setupTaskNotifications(tasks, {
-        taskReminders: true,
-        overdueAlerts: true
-      });
-    }
-  }, [tasks, user]);
-  
-  const handleToggleComplete = async (taskId: string) => {
-    try {
-      const taskToToggle = tasks.find(t => t.id === taskId);
-      if (!taskToToggle) return;
-      
-      const now = new Date().toISOString();
-      
-      setTasks(prev => 
-        prev.map(t => t.id === taskId ? { 
-          ...t, 
-          completed: !t.completed,
-          completedAt: !t.completed ? now : null 
-        } : t)
-      );
-      
-      if (user) {
-        await updateTask(taskId, { 
-          completed: !taskToToggle.completed,
-          completedAt: !taskToToggle.completed ? now : null
-        });
-      }
-    } catch (error) {
-      console.error('Error toggling task completion:', error);
-      toast.error('Failed to update task');
-      
-      const taskToToggle = tasks.find(t => t.id === taskId);
-      if (!taskToToggle) return;
-      
-      setTasks(prev => 
-        prev.map(t => t.id === taskId ? { 
-          ...t, 
-          completed: taskToToggle.completed,
-          completedAt: taskToToggle.completedAt 
-        } : t)
-      );
-    }
-  };
-  
-  const handleDeleteTask = async (taskId: string) => {
-    try {
-      const taskToDelete = tasks.find(t => t.id === taskId);
-      if (!taskToDelete) return;
-      
-      setTasks(prev => prev.filter(t => t.id !== taskId));
-      
-      if (user) {
-        await deleteTask(taskId);
-        toast.success('Task deleted');
-      }
-    } catch (error) {
-      console.error('Error deleting task:', error);
-      toast.error('Failed to delete task');
-      
-      fetchTasks();
-    }
-  };
-  
-  const handleAddTask = () => {
-    setIsAddTaskModalOpen(true);
-  };
-  
-  const handleTaskSave = async (newTask: Task) => {
-    try {
-      if (user) {
-        const savedTask = await createTask({
-          title: newTask.title,
-          completed: newTask.completed,
-          dueDate: newTask.dueDate,
-          priority: newTask.priority,
-          category: newTask.category,
-          notes: newTask.notes,
-        });
-        setTasks(prev => [savedTask, ...prev]);
-      } else {
-        setTasks(prev => [newTask, ...prev]);
-      }
-      setIsAddTaskModalOpen(false);
-      toast.success('Task added');
-    } catch (error) {
-      console.error('Error saving task:', error);
-      toast.error('Failed to add task');
-    }
-  };
-  
-  const getGreeting = () => {
-    const hour = new Date().getHours();
-    if (hour < 12) return '🌞 Good Morning';
-    if (hour < 18) return '☀️ Good Afternoon';
-    return '🌙 Good Evening';
-  };
-
-  const todaysTasks = tasks.filter(task => {
-    const isToday = task.dueDate && 
-      task.dueDate.toDateString() === new Date().toDateString();
-      
-    const isOverdue = task.dueDate && 
-      task.dueDate < new Date() && 
-      !task.completed;
-      
-    return isToday || isOverdue;
-  });
-
-  const getFilteredTasks = () => {
-    switch (filter) {
-      case 'completed':
-        return todaysTasks.filter(task => task.completed);
-      case 'pending':
-        return todaysTasks.filter(task => !task.completed);
-      case 'overdue':
-        return todaysTasks.filter(task => 
-          task.dueDate && 
-          task.dueDate < new Date() && 
-          !task.completed
-        );
-      default:
-        return todaysTasks;
-    }
-  };
-
-  const filteredTasks = getFilteredTasks();
-  const pendingCount = todaysTasks.filter(task => !task.completed).length;
-  const streak = calculateStreak(tasks);
+export function Today() {
+  const { t, date } = useText();
+  const data = useData();
+  const now = today();
+  const open = data.tasks.filter((x) => !x.doneOn).sort(byUrgency);
+  const overdue = open.filter((x) => x.due && x.due < now);
+  const planned = open.filter((x) => x.due === now);
+  const soon = open.filter((x) => x.due && x.due > now && x.due <= addDays(now, 7));
+  const done = data.tasks.filter((x) => x.doneOn === now);
+  const grown = growth(data);
+  const days = streak(grown, now);
+  const all = overdue.length + planned.length + done.length;
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 md:px-8">
-      <TodayHeader
-        greeting={`${getGreeting()}, ${user?.user_metadata?.display_name || 'Guest'}`}
-        quote={quote}
-        isFirstVisit={isFirstVisit}
-        onStartFocusMode={() => setIsFocusModeOpen(true)}
-      />
-      
-      <section className="mb-6">
-        <ProductivityBar tasks={todaysTasks} streak={streak} />
-      </section>
+    <>
+      <header className="today">
+        <div>
+          <h1>{date(now, { weekday: 'long', month: 'long', day: 'numeric' })}</h1>
+          <p>
+            {all > 0 && <>{t('doneOf', { n: done.length, all })} · </>}
+            {days === 0 ? t('noStreak') : days === 1 ? t('streakDay') : t('streakDays', { n: days })}
+          </p>
+        </div>
+        <Flower stage={stage(grown.get(now) ?? 0)} seed={fromDay(now).getDate()} />
+      </header>
+      <QuickAdd day={now} />
 
-      <TaskSection
-        tasks={filteredTasks}
-        filter={filter}
-        onFilterChange={setFilter}
-        onToggleComplete={handleToggleComplete}
-        onDeleteTask={handleDeleteTask}
-        isLoading={isLoading || supabaseLoading}
-        user={user}
-        pendingCount={pendingCount}
-      />
-      
-      <AddTaskButton onClick={handleAddTask} />
-      
-      {isAddTaskModalOpen && (
-        <TaskModal 
-          isOpen={isAddTaskModalOpen}
-          onClose={() => setIsAddTaskModalOpen(false)}
-          onSave={handleTaskSave}
-          initialDate={new Date()}
-        />
+      {overdue.length > 0 && (
+        <section>
+          <div className="heading">
+            <h2>{t('overdue')}</h2>
+            <button
+              className="link"
+              onClick={() =>
+                change((d) => ({
+                  ...d,
+                  tasks: d.tasks.map((x) => (!x.doneOn && x.due && x.due < now ? { ...x, due: now } : x)),
+                }))
+              }
+            >
+              {t('moveToToday')}
+            </button>
+          </div>
+          <TaskList tasks={overdue} />
+        </section>
       )}
-      
-      <FocusMode 
-        isOpen={isFocusModeOpen}
-        onClose={() => setIsFocusModeOpen(false)}
-      />
-    </div>
+      <section>
+        <h2>{t('today')}</h2>
+        {planned.length > 0 ? (
+          <TaskList tasks={planned} showDay={false} />
+        ) : (
+          <div className="empty">
+            <p>{t(done.length > 0 && overdue.length === 0 ? 'allDone' : 'nothingToday')}</p>
+            {done.length === 0 && <p>{t('nothingTodayHint')}</p>}
+          </div>
+        )}
+      </section>
+      {soon.length > 0 && (
+        <section>
+          <h2>{t('nextDays')}</h2>
+          <TaskList tasks={soon} />
+        </section>
+      )}
+      {done.length > 0 && (
+        <section>
+          <h2>{t('doneToday')}</h2>
+          <TaskList tasks={done} showDay={false} />
+        </section>
+      )}
+    </>
   );
-};
-
-export default Today;
+}
