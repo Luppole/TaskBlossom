@@ -1,449 +1,154 @@
-import React, { useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useSupabase } from '@/contexts/SupabaseContext';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Moon, Bell, Shield, Lock, Info, CheckCircle, Settings as SettingsIcon } from 'lucide-react';
-import LanguageSwitcher from '@/components/settings/LanguageSwitcher';
-import { useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
-import { useTheme } from '@/contexts/ThemeContext';
-import { DEFAULT_USER_SETTINGS } from '@/types/settings';
+import { X } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
+import { translate, useText, type Key } from '../i18n';
+import { today } from '../lib/dates';
+import { COLORS, newId, readData, type Category, type Settings as SettingsData } from '../lib/model';
+import { change, useData } from '../lib/store';
 
-const Settings = () => {
-  const { user, getUserProfile, updateUserSettings } = useSupabase();
-  const { theme, setTheme } = useTheme();
-  const navigate = useNavigate();
-  const [userSettings, setUserSettings] = React.useState(DEFAULT_USER_SETTINGS);
-  const [isLoading, setIsLoading] = React.useState(true);
+type NumberSetting = 'focusMinutes' | 'breakMinutes' | 'calorieGoal' | 'workoutGoal';
 
-  useEffect(() => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    
-    const loadUserSettings = async () => {
-      try {
-        setIsLoading(true);
-        const profile = await getUserProfile(user.id);
-        if (profile) {
-          // If settings exist in profile, use them, otherwise use defaults
-          setUserSettings({
-            ...DEFAULT_USER_SETTINGS,
-            ...(profile.settings || {})
-          });
-        }
-      } catch (error) {
-        console.error('Error loading user settings:', error);
-        toast.error('Failed to load settings');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    
-    loadUserSettings();
-  }, [user, navigate, getUserProfile]);
+export function Settings() {
+  const { t } = useText();
+  const data = useData();
+  const { settings, categories } = data;
+  const file = useRef<HTMLInputElement>(null);
+  const [problem, setProblem] = useState(false);
 
-  // Sync theme state with user settings when userSettings loads
-  useEffect(() => {
-    if (userSettings?.darkMode) {
-      setTheme('dark');
-    } else if (userSettings?.darkMode === false) {
-      setTheme('light');
-    }
-  }, [userSettings?.darkMode, setTheme]);
+  const set = (fields: Partial<SettingsData>) => change((d) => ({ ...d, settings: { ...d.settings, ...fields } }));
+  const setCategory = (id: string, fields: Partial<Category>) =>
+    change((d) => ({ ...d, categories: d.categories.map((c) => (c.id === id ? { ...c, ...fields } : c)) }));
 
-  // Sync RTL setting with document
-  useEffect(() => {
-    if (userSettings?.rtlLayout !== undefined) {
-      document.documentElement.dir = userSettings.rtlLayout ? 'rtl' : 'ltr';
-    }
-  }, [userSettings?.rtlLayout]);
-
-  const handleToggle = async (setting: keyof typeof userSettings, value: boolean) => {
-    try {
-      // Update local state first for immediate UI feedback
-      setUserSettings(prev => ({
-        ...prev,
-        [setting]: value
-      }));
-      
-      // Special handling for dark mode to sync with ThemeContext
-      if (setting === 'darkMode') {
-        setTheme(value ? 'dark' : 'light');
-      }
-      
-      await updateUserSettings({ [setting]: value });
-      
-      toast.success(
-        `${setting.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())} ${value ? 'enabled' : 'disabled'}`, 
-        {
-          icon: value ? <CheckCircle className="h-4 w-4 text-green-500" /> : <Info className="h-4 w-4" />,
-          duration: 2000
-        }
-      );
-    } catch (error) {
-      console.error('Error updating settings:', error);
-      toast.error('Failed to update setting');
-      
-      // Revert UI state on error
-      setUserSettings(prev => ({
-        ...prev,
-        [setting]: !value
-      }));
-    }
+  const addCategory = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get('name')).trim();
+    const color = COLORS.find((c) => !categories.some((x) => x.color === c)) ?? COLORS[categories.length % COLORS.length];
+    if (name) change((d) => ({ ...d, categories: [...d.categories, { id: newId(), name, color }] }));
+    form.reset();
   };
 
-  const handleSelectChange = async (setting: string, value: string) => {
-    try {
-      // Update local state first
-      setUserSettings(prev => ({
-        ...prev,
-        [setting]: value
-      }));
-      
-      await updateUserSettings({ [setting]: value });
-      toast.success(`Default view updated!`);
-    } catch (error) {
-      console.error('Error updating settings:', error);
-      toast.error('Failed to update setting');
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="w-full h-64 flex items-center justify-center">
-        <motion.div
-          animate={{ 
-            rotate: [0, 360],
-            opacity: [0.5, 1, 0.5]
-          }}
-          transition={{ 
-            duration: 2,
-            repeat: Infinity,
-            ease: "linear" 
-          }}
-        >
-          <SettingsIcon className="h-10 w-10 text-primary/60" />
-        </motion.div>
-      </div>
+  const removeCategory = (category: Category) =>
+    change(
+      (d) => ({
+        ...d,
+        categories: d.categories.filter((c) => c.id !== category.id),
+        tasks: d.tasks.map((x) => (x.category === category.id ? { ...x, category: null } : x)),
+      }),
+      t('deleted', { name: category.name }),
     );
-  }
 
-  const cardVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: (i: number) => ({
-      opacity: 1,
-      y: 0,
-      transition: {
-        delay: i * 0.1,
-        duration: 0.5,
-        ease: 'easeOut'
-      }
-    })
+  const saveCopy = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: `taskblossom-${today()}.json` });
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
-  const settingVariants = {
-    hidden: { opacity: 0, x: -10 },
-    visible: (i: number) => ({
-      opacity: 1,
-      x: 0,
-      transition: {
-        delay: i * 0.1 + 0.2,
-        duration: 0.3
-      }
-    })
+  const openCopy = async (chosen: File | undefined) => {
+    if (!chosen) return;
+    const copy = readData(await chosen.text());
+    setProblem(!copy);
+    if (copy) change(() => copy, translate(copy.settings.language, 'copyOpened'));
+    if (file.current) file.current.value = '';
   };
 
-  const switchVariants = {
-    on: {
-      backgroundColor: 'hsl(var(--primary))'
-    },
-    off: {
-      backgroundColor: 'hsl(var(--input))'
-    }
-  };
+  const number = (name: NumberSetting, min: number, max: number) => (
+    <label className="row">
+      {t(name as Key)}
+      <input
+        type="number"
+        min={min}
+        max={max}
+        key={settings[name]}
+        defaultValue={settings[name]}
+        onBlur={(e) => {
+          const value = Math.round(Number(e.target.value));
+          if (value >= min && value <= max) set({ [name]: value });
+          else e.target.value = String(settings[name]);
+        }}
+      />
+    </label>
+  );
 
   return (
-    <motion.div
-      className="max-w-4xl mx-auto py-8 space-y-6"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.5 }}
-    >
-      <motion.div 
-        className="flex justify-between items-center"
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-      >
-        <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-purple-600">
-          Settings
-        </h1>
-      </motion.div>
-
-      <AnimatePresence>
-        <motion.div
-          custom={0}
-          initial="hidden"
-          animate="visible"
-          variants={cardVariants}
-          layoutId="appearance-card"
-        >
-          <Card className="overflow-hidden border transition-all duration-300 hover:shadow-md">
-            <CardHeader className="bg-primary/5">
-              <div className="flex items-center space-x-2">
-                <motion.div
-                  whileHover={{ rotate: 15 }}
-                  transition={{ type: "spring", stiffness: 300 }}
-                >
-                  <Moon className="h-5 w-5 text-primary" />
-                </motion.div>
-                <CardTitle>Appearance</CardTitle>
-              </div>
-              <CardDescription>
-                Customize how TaskBlossom looks and feels
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6 pt-6">
-              <motion.div 
-                custom={0}
-                variants={settingVariants}
-                className="flex items-center justify-between"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="dark-mode" className="flex items-center space-x-2 cursor-pointer">
-                  <span>Dark Mode</span>
-                </Label>
-                <Switch
-                  id="dark-mode"
-                  checked={userSettings?.darkMode || false}
-                  onCheckedChange={(checked) => handleToggle('darkMode', checked)}
-                  className="transition-all data-[state=checked]:bg-primary"
-                />
-              </motion.div>
-
-              <Separator />
-
-              <motion.div 
-                custom={1}
-                variants={settingVariants}
-                className="space-y-2"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="language-select">Language</Label>
-                <LanguageSwitcher />
-              </motion.div>
-
-              <Separator />
-
-              <motion.div 
-                custom={2}
-                variants={settingVariants}
-                className="space-y-2"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="default-view">Default View</Label>
-                <Select
-                  value={userSettings?.defaultView || 'today'}
-                  onValueChange={(value) => handleSelectChange('defaultView', value as 'today' | 'calendar' | 'tasks')}
-                >
-                  <SelectTrigger id="default-view" className="transition-all focus:ring-2 focus:ring-primary/20">
-                    <SelectValue placeholder="Choose default view" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="today">Today</SelectItem>
-                    <SelectItem value="calendar">Calendar</SelectItem>
-                    <SelectItem value="tasks">Tasks</SelectItem>
-                  </SelectContent>
-                </Select>
-              </motion.div>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        <motion.div
-          custom={1}
-          initial="hidden"
-          animate="visible"
-          variants={cardVariants}
-          layoutId="notifications-card"
-          className="mt-6"
-        >
-          <Card className="overflow-hidden border transition-all duration-300 hover:shadow-md">
-            <CardHeader className="bg-primary/5">
-              <div className="flex items-center space-x-2">
-                <motion.div
-                  animate={{ 
-                    y: [0, -3, 0],
-                  }}
-                  transition={{ 
-                    duration: 1.5,
-                    repeat: Infinity,
-                    repeatType: "reverse" 
-                  }}
-                >
-                  <Bell className="h-5 w-5 text-primary" />
-                </motion.div>
-                <CardTitle>Notifications</CardTitle>
-              </div>
-              <CardDescription>
-                Manage how you receive notifications
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6 pt-6">
-              <motion.div 
-                custom={0}
-                variants={settingVariants}
-                className="flex items-center justify-between"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="push-notifications" className="flex items-center space-x-2 cursor-pointer">
-                  <span>Push Notifications</span>
-                </Label>
-                <Switch
-                  id="push-notifications"
-                  checked={userSettings?.pushNotifications || false}
-                  onCheckedChange={(checked) => handleToggle('pushNotifications', checked)}
-                  className="transition-all data-[state=checked]:bg-primary"
-                />
-              </motion.div>
-
-              <Separator />
-
-              <motion.div 
-                custom={1}
-                variants={settingVariants}
-                className="flex items-center justify-between"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="task-reminders" className="flex items-center space-x-2 cursor-pointer">
-                  <span>Task Reminders</span>
-                </Label>
-                <Switch
-                  id="task-reminders"
-                  checked={userSettings?.taskReminders || false}
-                  onCheckedChange={(checked) => handleToggle('taskReminders', checked)}
-                  className="transition-all data-[state=checked]:bg-primary"
-                />
-              </motion.div>
-
-              <Separator />
-
-              <motion.div 
-                custom={2}
-                variants={settingVariants}
-                className="flex items-center justify-between"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="overdue-alerts" className="flex items-center space-x-2 cursor-pointer">
-                  <span>Overdue Alerts</span>
-                </Label>
-                <Switch
-                  id="overdue-alerts"
-                  checked={userSettings?.overdueAlerts || false}
-                  onCheckedChange={(checked) => handleToggle('overdueAlerts', checked)}
-                  className="transition-all data-[state=checked]:bg-primary"
-                />
-              </motion.div>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        <motion.div
-          custom={2}
-          initial="hidden"
-          animate="visible"
-          variants={cardVariants}
-          layoutId="privacy-card"
-          className="mt-6"
-        >
-          <Card className="overflow-hidden border transition-all duration-300 hover:shadow-md">
-            <CardHeader className="bg-primary/5">
-              <div className="flex items-center space-x-2">
-                <motion.div
-                  animate={{ 
-                    scale: [1, 1.1, 1],
-                    opacity: [1, 0.8, 1]
-                  }}
-                  transition={{ 
-                    duration: 2,
-                    repeat: Infinity,
-                  }}
-                >
-                  <Shield className="h-5 w-5 text-primary" />
-                </motion.div>
-                <CardTitle>Privacy Settings</CardTitle>
-              </div>
-              <CardDescription>
-                Control what information you share with others
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6 pt-6">
-              <motion.div 
-                custom={0}
-                variants={settingVariants}
-                className="flex items-center justify-between"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="public-profile" className="flex items-center space-x-2 cursor-pointer">
-                  <span>Public Profile</span>
-                </Label>
-                <Switch
-                  id="public-profile"
-                  checked={userSettings?.publicProfile || false}
-                  onCheckedChange={(checked) => handleToggle('publicProfile', checked)}
-                  className="transition-all data-[state=checked]:bg-primary"
-                />
-              </motion.div>
-
-              <Separator />
-
-              <motion.div 
-                custom={1}
-                variants={settingVariants}
-                className="flex items-center justify-between"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="share-progress" className="flex items-center space-x-2 cursor-pointer">
-                  <span>Share Progress</span>
-                </Label>
-                <Switch
-                  id="share-progress"
-                  checked={userSettings?.shareProgress || false}
-                  onCheckedChange={(checked) => handleToggle('shareProgress', checked)}
-                  className="transition-all data-[state=checked]:bg-primary"
-                />
-              </motion.div>
-
-              <Separator />
-
-              <motion.div 
-                custom={2}
-                variants={settingVariants}
-                className="flex items-center justify-between"
-                whileHover={{ scale: 1.01 }}
-              >
-                <Label htmlFor="share-fitness" className="flex items-center space-x-2 cursor-pointer">
-                  <span>Share Fitness Data</span>
-                </Label>
-                <Switch
-                  id="share-fitness"
-                  checked={userSettings?.shareFitness || false}
-                  onCheckedChange={(checked) => handleToggle('shareFitness', checked)}
-                  className="transition-all data-[state=checked]:bg-primary"
-                />
-              </motion.div>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </AnimatePresence>
-    </motion.div>
+    <div className="settings">
+      <h1>{t('settings')}</h1>
+      <section>
+        <label className="row">
+          {t('language')}
+          <select value={settings.language} onChange={(e) => set({ language: e.target.value as 'en' | 'he' })}>
+            <option value="en">English</option>
+            <option value="he">עברית</option>
+          </select>
+        </label>
+        <label className="row">
+          {t('theme')}
+          <select value={settings.theme} onChange={(e) => set({ theme: e.target.value as SettingsData['theme'] })}>
+            {(['system', 'light', 'dark'] as const).map((x) => (
+              <option key={x} value={x}>
+                {t(x)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+      <section>
+        <h2>{t('timer')}</h2>
+        {number('focusMinutes', 1, 180)}
+        {number('breakMinutes', 1, 60)}
+        <label className="row">
+          {t('sound')}
+          <input type="checkbox" checked={settings.sound} onChange={(e) => set({ sound: e.target.checked })} />
+        </label>
+      </section>
+      <section>
+        <h2>{t('goals')}</h2>
+        {number('calorieGoal', 500, 10000)}
+        {number('workoutGoal', 1, 14)}
+      </section>
+      <section>
+        <h2>{t('categories')}</h2>
+        {categories.map((c) => (
+          <div className="row category" key={c.id}>
+            <input
+              type="color"
+              value={c.color}
+              aria-label={t('color', { name: c.name })}
+              onChange={(e) => setCategory(c.id, { color: e.target.value })}
+            />
+            <input
+              defaultValue={c.name}
+              aria-label={t('category')}
+              onBlur={(e) => {
+                const name = e.target.value.trim();
+                if (name && name !== c.name) setCategory(c.id, { name });
+                else e.target.value = c.name;
+              }}
+            />
+            <button className="icon" aria-label={t('deleteNamed', { name: c.name })} onClick={() => removeCategory(c)}>
+              <X />
+            </button>
+          </div>
+        ))}
+        <form className="row category" onSubmit={addCategory}>
+          <input name="name" aria-label={t('newCategory')} placeholder={t('newCategory')} required />
+          <button>{t('addCategory')}</button>
+        </form>
+      </section>
+      <section>
+        <h2>{t('yourData')}</h2>
+        <p>{t('yourDataHint')}</p>
+        <div className="buttons">
+          <button onClick={saveCopy}>{t('saveCopy')}</button>
+          <button onClick={() => file.current?.click()}>{t('openCopy')}</button>
+          <input ref={file} type="file" accept=".json" hidden onChange={(e) => openCopy(e.target.files?.[0])} />
+        </div>
+        {problem && (
+          <p className="warning" role="alert">
+            {t('badCopy')}
+          </p>
+        )}
+      </section>
+    </div>
   );
-};
-
-export default Settings;
+}
