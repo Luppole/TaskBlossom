@@ -8,12 +8,15 @@ A to-do list that grows a garden. Every day with finished tasks becomes a flower
 
 - **Add tasks in one line.** Type `Call the dentist tomorrow !high #health` and the day, priority and category are filled in
 - Repeating tasks, steps inside a task, notes, search and filters
-- A calendar of the month
+- A calendar of the month, and a week to plan: drag a task to its day, or choose it and then the day
 - A focus timer with breaks, which keeps running while you use other pages
 - Meals with calories, workouts and a chart of your weight
 - English and Hebrew, from left to right and from right to left
 - Light and dark, on computers and phones
 - Undo for everything you delete
+- Opens without internet after the first visit
+
+![Planning a week, with a task that is about to get a day](docs/week.png)
 
 ![Six weeks of flowers in the garden](docs/garden.png)
 
@@ -60,6 +63,7 @@ npm run build
 | `src/lib` | Tasks, dates, the garden, the timer and saving, without any pages |
 | `src/pages` | One file for each page |
 | `src/components` | The parts that pages share |
+| `src/sw.js` | Keeps a copy of the app for when there is no internet |
 | `src/i18n` | The texts in both languages |
 
 It is made with React, TypeScript and Vite, and plain CSS.
